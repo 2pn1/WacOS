@@ -990,7 +990,22 @@ pub fn start() {
         let gancho = carregadora(DLL_GANCHO);
         let gancho32 = if tem32 { carregadora(DLL_GANCHO32) } else { String::new() };
         if st.mapa_h.is_invalid() {
-            if let Ok(m) = CreateFileMappingW(INVALID_HANDLE_VALUE, None, PAGE_READWRITE, 0, std::mem::size_of::<GanchoMapa>() as u32, w!("Local\\WacOSGanchoMapa1")) {
+            // a secção é partilhada por todos os apps enganchados. Sem um descritor próprio, ela nasce com a DACL padrão
+            // do token do Shell (controlo total para o utilizador) e SEM rótulo de integridade: qualquer processo do mesmo
+            // utilizador — até de integridade Baixa / AppContainer — podia abri-la para escrita e reescrever o caminho da
+            // DLL, e a carregadora dava-lhe LoadLibrary dentro dos outros apps. Aqui restringimos a escrita a SYSTEM e ao
+            // próprio utilizador, com DACL protegida (sem herança) e rótulo obrigatório Médio com "no-write-up" (nada abaixo
+            // de Médio escreve). O mesmo utilizador em integridade Média ainda alcança a secção — esse caso fecha-se na
+            // conferência de caminho da WacOSGancho.dll (gancho/src/lib.rs::carrega_valido), que é a defesa principal.
+            let sddl = match crate::bloqueio_midia::current_user_sid() {
+                Some(sid) => format!("D:P(A;;GA;;;SY)(A;;GA;;;{sid})S:(ML;;NW;;;ME)"),
+                None => "D:P(A;;GA;;;SY)(A;;GA;;;OW)S:(ML;;NW;;;ME)".to_string(),
+            };
+            let criada = crate::bloqueio_midia::with_sddl(&sddl, |sa| {
+                let attrs = if sa.is_null() { None } else { Some(sa) };
+                unsafe { CreateFileMappingW(INVALID_HANDLE_VALUE, attrs, PAGE_READWRITE, 0, std::mem::size_of::<GanchoMapa>() as u32, w!("Local\\WacOSGanchoMapa1")) }
+            });
+            if let Ok(m) = criada {
                 st.mapa_h = m;
                 st.mapa = MapViewOfFile(m, FILE_MAP_WRITE, 0, 0, std::mem::size_of::<GanchoMapa>()).Value as usize;
             }

@@ -211,7 +211,7 @@ fn worker_mx() -> &'static Mutex<Option<WorkerState>> {
     WORKER.get_or_init(|| Mutex::new(None))
 }
 
-fn current_user_sid() -> Option<String> {
+pub(crate) fn current_user_sid() -> Option<String> {
     unsafe {
         let mut tok = HANDLE::default();
         if OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut tok).is_err() {
@@ -244,7 +244,7 @@ fn current_user_sid() -> Option<String> {
     }
 }
 
-unsafe fn with_sddl<R>(sddl: &str, f: impl FnOnce(*const SECURITY_ATTRIBUTES) -> R) -> R {
+pub(crate) unsafe fn with_sddl<R>(sddl: &str, f: impl FnOnce(*const SECURITY_ATTRIBUTES) -> R) -> R {
     let mut wide: Vec<u16> = sddl.encode_utf16().chain(std::iter::once(0)).collect();
     let mut psd = PSECURITY_DESCRIPTOR::default();
     if ConvertStringSecurityDescriptorToSecurityDescriptorW(
